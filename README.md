@@ -11,20 +11,22 @@ See BUILD.md for the hosted iOS build, signing and installation. See PLANNER.md 
 3. In Edit scrub, step frames, split and reorder layers. Add overlapping text. Adjust a key, its outgoing curve, a transition and saturation. Compare a rendered preview. Verify undo and redo. Snapshot, relaunch, reopen and verify persistence.
 4. In Export select 1080, 30 fps, H.264. Check preflight, keep the app foregrounded and render. Save to Photos or share to Files before dismissing. Verify dimensions, framing, playability, transitions and audio alignment at the beginning, middle and end. Repeat with HEVC and cancellation. Log iOS version, input formats, layer count, elapsed analysis/render time, storage delta, thermal warnings and failures. Compare cut times against benchmark event lists. Device speed and memory use have not been measured.
 
-## Acceptance record at source packaging
+## Acceptance record
+
+Recorded from GitHub Actions run 49187535311 (macos-15 runner, Xcode 16.4, iPhoneSimulator 18.5 SDK, commit 97e98e8). Simulator results do not prove device behavior.
 
 |Test|Result|
 |---|---|
-|A native compilation|Pending Xcode|
+|A native compilation|Passed. The app and its test target compile. The Release arm64 iPhoneOS archive succeeded.|
 |B manual editing|Pending device|
-|C analysis|Three host-generated timelines with human-assisted boundaries, separate handset algorithm untested|
-|D replacement|Planner and bundled preset XCTest provided, unrun|
-|E prompts|Keyword strategy tests provided, unrun|
-|F hybrid|Independent timebase test provided, unrun|
-|G manual changes|Split test provided, interactive checks pending|
-|H render|1080 × 1920 audio/video and transition tests provided, unrun|
-|I offline|No network backend, airplane-mode test pending|
-|J IPA|Actions files supplied, packaging unverified|
+|C analysis|Three host-generated timelines with human-assisted boundaries. The audio onset/tempo and photo color analysis tests passed on the simulator. Video reference analysis on a device is untested.|
+|D replacement|Planner and bundled preset XCTests passed on the simulator|
+|E prompts|Keyword strategy and scoped refinement tests passed on the simulator|
+|F hybrid|Independent timebase test passed on the simulator|
+|G manual changes|Split test passed. Interactive checks pending.|
+|H render|The 1080 × 1920 audio/video export and transition preview tests passed on the simulator. Hardware encoder on a device is untested.|
+|I offline|No network backend. Airplane-mode test pending.|
+|J IPA|Unsigned ZMFAfterFX-V0.1.0.ipa built, checked (arm64, bundle ID, version, presets, ZIP integrity, SHA-256) and uploaded as the ZMFAfterFX-unsigned artifact. Signing and installation are untested.|
 |K performance|No physical device available|
 
 ## Scope and limitations
