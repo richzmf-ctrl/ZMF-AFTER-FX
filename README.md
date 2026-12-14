@@ -2,7 +2,7 @@
 
 ZMF Technologies · Zachary Froelicher · Native SwiftUI, iOS 17 and later
 
-See BUILD.md for the hosted iOS build, signing and installation. See PLANNER.md for supported instructions and Benchmarks/README.md for reference measurements. This is an unverified development build. No Adobe software, subscription, model download, external inference service or media upload is required by the source.
+See BUILD.md for the hosted iOS build, signing and installation. See PLANNER.md for supported instructions and Benchmarks/README.md for reference measurements. This development build passed simulator tests. Device performance remains unverified. No Adobe software, subscription, model download, external inference service or media upload is required by the source.
 
 ## First edit and physical iPhone test
 
@@ -11,20 +11,22 @@ See BUILD.md for the hosted iOS build, signing and installation. See PLANNER.md 
 3. In Edit scrub, step frames, split and reorder layers. Add overlapping text. Adjust a key, its outgoing curve, a transition and saturation. Compare a rendered preview. Verify undo and redo. Snapshot, relaunch, reopen and verify persistence.
 4. In Export select 1080, 30 fps, H.264. Check preflight, keep the app foregrounded and render. Save to Photos or share to Files before dismissing. Verify dimensions, framing, playability, transitions and audio alignment at the beginning, middle and end. Repeat with HEVC and cancellation. Log iOS version, input formats, layer count, elapsed analysis/render time, storage delta, thermal warnings and failures. Compare cut times against benchmark event lists. Device speed and memory use have not been measured.
 
-## Acceptance record at source packaging
+## Acceptance record for [build 3](https://github.com/richzmf-ctrl/ZMF-AFTER-FX/actions/runs/49187468844)
+
+Ten simulator tests passed with zero failures. The checks below describe their scope.
 
 |Test|Result|
 |---|---|
-|A native compilation|Pending Xcode|
+|A native compilation|Passed simulator and arm64 device compilation|
 |B manual editing|Pending device|
 |C analysis|Three host-generated timelines with human-assisted boundaries, separate handset algorithm untested|
-|D replacement|Planner and bundled preset XCTest provided, unrun|
-|E prompts|Keyword strategy tests provided, unrun|
-|F hybrid|Independent timebase test provided, unrun|
-|G manual changes|Split test provided, interactive checks pending|
-|H render|1080 × 1920 audio/video and transition tests provided, unrun|
+|D replacement|Planner and bundled preset assignment tests passed with synthetic metadata. Full visual reconstruction pending|
+|E prompts|Keyword strategy tests passed in simulator|
+|F hybrid|Independent timebase test passed in simulator|
+|G manual changes|Split test passed, interactive checks pending|
+|H render|1080 × 1920 audio/video and transition tests passed in simulator|
 |I offline|No network backend, airplane-mode test pending|
-|J IPA|Actions files supplied, packaging unverified|
+|J IPA|Unsigned IPA generated, checksum and arm64 verified. Signing untested|
 |K performance|No physical device available|
 
 ## Scope and limitations
