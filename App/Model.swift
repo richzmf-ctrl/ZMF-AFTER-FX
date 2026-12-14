@@ -37,12 +37,24 @@ struct Sample: Codable {
     var x = 0.0, y = 0.0, scale = 1.0, rotation = 0.0 // cumulative per shot, fractions right/down, degrees clockwise
     var face = 0.0 // face width fraction
     var sharp = 0.0
+    var shake:Double? // estimated renderer shake level 0...1 from local frame jitter
+}
+// Effects estimated for one reference shot. Optional in Shot so older EditDNA files still load.
+struct ShotFX: Codable, Equatable {
+    var transition = "Cut" // renderer transition that best matches the shot boundary
+    var fade = 0.0 // seconds of visible boundary effect
+    var evidence = 0.0 // 0...1 heuristic margin, not a probability
+    var shake = 0.0 // peak estimated shake level 0...1
+    var overlay = "None"
+    var vignette = 0.0
+    var still = false // content moves only as a whole, like an animated photo
 }
 struct Shot: Codable {
     var start:Double, score:Double // raw change score
     var samples:[Sample]
     var text = "", tx = 0.0, ty = 0.0 // center offsets
     var repeatOf:Double?
+    var fx:ShotFX?
 }
 struct Rhythm: Codable {
     var beats = [Double](), wave = [Double](), bpm = 0.0
@@ -147,9 +159,14 @@ extension DNA {
             guard shot.start > previous, shot.start < duration, !shot.samples.isEmpty,
                   abs(shot.tx)<=1, abs(shot.ty)<=1, abs(shot.score)<1e6 else {throw error}
             previous = shot.start
+            if let fx = shot.fx {
+                guard Render.transitions.contains(fx.transition), Render.overlays.contains(fx.overlay),
+                      (0...2).contains(fx.fade), (0...1).contains(fx.evidence),
+                      (0...1).contains(fx.shake), (0...1).contains(fx.vignette) else {throw error}
+            }
             for s in shot.samples {
                 let numbers = [s.time,s.light,s.chroma,s.warmth,s.contrast,s.x,s.y,s.scale,s.rotation,s.face,s.sharp]
-                guard numbers.allSatisfy({abs($0)<1e6}) else {throw error}
+                guard numbers.allSatisfy({abs($0)<1e6}), (0...1).contains(s.shake ?? 0) else {throw error}
             }
         }
     }

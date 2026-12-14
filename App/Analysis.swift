@@ -143,10 +143,62 @@ private struct Thumbnail {
         contrast = sqrt(max(0, yy-luma*luma))
     }
 
+    // Corner, center and border statistics used for vignette and frame estimates.
+    func extra() -> FrameExtra {
+        let n = Self.n
+        var e = FrameExtra()
+        var corner = 0.0, center = 0.0, ring = [Double](), inner = 0.0, innerCount = 0.0
+        for j in 0..<n {
+            for i in 0..<n {
+                let v = y[j*n+i]
+                if (i < 8 || i >= n-8) && (j < 8 || j >= n-8) { corner += v/256 }
+                if (16..<32).contains(i) && (16..<32).contains(j) { center += v/256 }
+                if i < 2 || j < 2 || i >= n-2 || j >= n-2 { ring.append(v) }
+                else if (6..<(n-6)).contains(i) && (6..<(n-6)).contains(j) { inner += v; innerCount += 1 }
+            }
+        }
+        let mean = ring.reduce(0,+)/Double(ring.count)
+        e.corner = corner
+        e.center = center
+        e.border = mean
+        e.borderSpread = sqrt(ring.map { ($0-mean)*($0-mean) }.reduce(0,+)/Double(ring.count))
+        e.interior = inner/max(1,innerCount)
+        return e
+    }
+
+    // Fraction of small isolated highlights, such as sparkles or glitter, in a 96 px frame.
+    static func specks(_ image: CGImage) throws -> Double {
+        let n = 96
+        var bytes = [UInt8](repeating: 0, count: n*n*4)
+        try bytes.withUnsafeMutableBytes { ptr in
+            guard let canvas = CGContext(data: ptr.baseAddress, width: n, height: n,
+                bitsPerComponent: 8, bytesPerRow: 4*n, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { throw ScanFailure("Thumbnail allocation failed.") }
+            canvas.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
+        }
+        var luma = [Double](repeating: 0, count: n*n)
+        for i in 0..<(n*n) {
+            luma[i] = (0.299*Double(bytes[4*i]) + 0.587*Double(bytes[4*i+1]) + 0.114*Double(bytes[4*i+2]))/255
+        }
+        var count = 0.0
+        for j in 2..<(n-2) {
+            for i in 2..<(n-2) {
+                let v = luma[j*n+i]
+                guard v > 0.85 else { continue }
+                let around = (luma[j*n+i-2] + luma[j*n+i+2] + luma[(j-2)*n+i] + luma[(j+2)*n+i])/4
+                if v - around > 0.3 { count += 1 }
+            }
+        }
+        return count / Double((n-4)*(n-4))
+    }
+
     // Align the interior of two thumbnails using a sparse grid, bilinear
     // sampling and coarse-to-fine coordinate descent. Ignore DC offsets.
     func align(to next: Thumbnail, ratio: Double) -> Fit {
         let n = Self.n
+        // Gain compensation keeps fades and flashes from reading as content changes.
+        let gain = min(4, max(0.25, next.contrast/max(contrast, 0.001)))
         func cost(_ f: Fit) -> Double {
             var sum = 0.0
             let cosine = f.zoom*cos(f.angle), sine = f.zoom*sin(f.angle)
@@ -161,7 +213,7 @@ private struct Thumbnail {
                     let top = next.y[k]*(1-dx) + next.y[k+1]*dx
                     let lower = next.y[k+n]*(1-dx) + next.y[k+n+1]*dx
                     let value = top*(1-dy) + lower*dy
-                    sum += abs(y[j*n+i] - luma - value + next.luma)
+                    sum += abs((y[j*n+i] - luma)*gain - value + next.luma)
                 }
             }
             return sum / 144
@@ -302,12 +354,12 @@ enum Analysis {
         return samples
     }
 
-    private static func readTitle(_ shot:inout Shot, _ image:CGImage) -> Bool {
+    private static func readTitle(_ shot:inout Shot, _ image:CGImage) -> (outro:Bool, vhs:Bool) {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
         try? VNImageRequestHandler(cgImage:image,options:[:]).perform([request])
-        var outro = false, largest = 0.0
+        var outro = false, vhs = false, largest = 0.0
         for line in request.results ?? [] {
             guard let candidate = line.topCandidates(1).first else { continue }
             let text = candidate.string
@@ -316,6 +368,10 @@ enum Analysis {
             let identifier = text.lowercased().filter{$0.isLetter}
             if identifier.contains("tiktok") {
                 if abs(x) < 0.2 && abs(y) < 0.3 { outro = true }
+                continue
+            }
+            if Detect.vhsText(text) && (abs(x) >= 0.25 || abs(y) >= 0.3) {
+                vhs = true
                 continue
             }
             let height = Double(box.height)
@@ -327,7 +383,7 @@ enum Analysis {
             shot.ty = y
         }
         if outro { shot.text = "" }
-        return outro
+        return (outro, vhs)
     }
 
     static func reference(_ url:URL, _ progress:@escaping (Double)->Void) throws -> DNA {
@@ -354,21 +410,25 @@ enum Analysis {
         var previous:Thumbnail?
         var shot = Shot(start:0,score:0,samples:[])
         var frameCount = 0
+        var extras = [[FrameExtra]](), current = [FrameExtra]()
+        var lastStep = 0.0
         while let buffer = output.copyNextSampleBuffer() {
             try Task.checkCancellation()
             let time = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
             guard time >= 0, (time < duration), time > (shot.samples.last?.time ?? -1),
                   let pixels = CMSampleBufferGetImageBuffer(buffer) else { continue }
-            let frame = try autoreleasepool { () throws -> Thumbnail in
+            let (frame, specks) = try autoreleasepool { () throws -> (Thumbnail, Double) in
                 var image = CIImage(cvPixelBuffer:pixels).transformed(by:orientation)
                 let e = image.extent
                 image = image.transformed(by:CGAffineTransform(translationX:-e.minX,y:-e.minY))
                 image = image.transformed(by:CGAffineTransform(scaleX:96/e.width,y:96/e.height))
                 guard let cg = ci.createCGImage(image,from:CGRect(x:0,y:0,width:96,height:96))
                 else { throw ScanFailure("Could not measure frame.") }
-                return try Thumbnail(cg)
+                return (try Thumbnail(cg), try Thumbnail.specks(cg))
             }
             var s = measure(frame,time)
+            var extra = frame.extra()
+            extra.specks = specks
             if let last = previous, let p = shot.samples.last {
                 let fit = last.align(to:frame,ratio:ratio)
                 var colorDistance = 0.0
@@ -376,10 +436,17 @@ enum Analysis {
                     colorDistance += abs(frame.histogram[i]-last.histogram[i])*0.5
                 }
                 let score = fit.error + 0.10*colorDistance + 0.45*abs(frame.luma-last.luma)
-                if score >= 0.16 && time-shot.start >= 0.09 {
+                // A steady brightness ramp with matching structure is a fade, not a cut.
+                let step = frame.luma - last.luma
+                let fading = fit.error < 0.05 && step*lastStep > 0 && abs(step) > 0.004
+                lastStep = step
+                if score >= 0.16 && time-shot.start >= 0.09 && !fading {
                     dna.shots.append(shot)
+                    extras.append(current)
+                    current = []
                     shot = Shot(start:time,score:score,samples:[])
                 } else {
+                    extra.residual = fit.error
                     s.scale = p.scale
                     s.x = p.x
                     s.y = p.y
@@ -394,15 +461,18 @@ enum Analysis {
             }
             previous = frame
             shot.samples.append(s)
+            current.append(extra)
             frameCount += 1
             if frameCount % 10 == 0 { progress(0.70*time/duration) }
         }
         guard reader.status == .completed else { throw reader.error ?? ScanFailure("Incomplete video analysis.") }
         guard frameCount > 0 else { throw ScanFailure("Reference has no readable frames.") }
         dna.shots.append(shot)
+        extras.append(current)
         if !dna.fps.isFinite || dna.fps <= 0 { dna.fps = Double(frameCount)/duration }
 
         let source = generator(asset)
+        var vhs = [Bool](repeating:false, count:dna.shots.count)
         for i in dna.shots.indices {
             try Task.checkCancellation()
             autoreleasepool {
@@ -412,13 +482,15 @@ enum Analysis {
                 else { return }
                 let width = faceWidth(image)
                 for j in 0..<count { dna.shots[i].samples[j].face = width }
-                let isCard = readTitle(&dna.shots[i], image)
-                if isCard && dna.shots[i].start > max(0,duration-7) && dna.outro == nil {
+                let found = readTitle(&dna.shots[i], image)
+                vhs[i] = found.vhs
+                if found.outro && dna.shots[i].start > max(0,duration-7) && dna.outro == nil {
                     dna.outro = dna.shots[i].start
                 }
             }
             progress(0.70 + 0.20*Double(i+1)/Double(dna.shots.count))
         }
+        Detect.annotate(&dna.shots, extras:extras, vhs:vhs, ratio:ratio)
         dna.rhythm = try audio(url)
         progress(1)
         return dna

@@ -1,6 +1,21 @@
 import SwiftUI
 import AVFoundation
 import ImageIO
+import UniformTypeIdentifiers
+
+// What an import is for. Recreate routes files by role, Library imports as replacements.
+enum Role {
+    case any, reference, song, replacement
+    var types:[UTType] {
+        switch self {
+        case .any: [.image,.movie,.audio,.json]
+        case .reference: [.movie]
+        case .song: [.audio,.movie]
+        case .replacement: [.image,.movie]
+        }
+    }
+    var multiple:Bool { self == .any || self == .replacement }
+}
 
 struct Preset:Identifiable {
     let url:URL
@@ -31,7 +46,9 @@ func readJSON<T:Decodable>(_ url:URL) throws -> T {
     @Published var grade = ""
     @Published var motion = ""
     @Published var song = ""
-    @Published var page = 0
+    @Published var page = 4
+    @Published var role = Role.any
+    @Published var importing = false
     @Published var time = 0.0
     @Published var options = Options()
     @Published var problem = ""
@@ -131,20 +148,37 @@ func readJSON<T:Decodable>(_ url:URL) throws -> T {
         let job = Task.detached(priority:.userInitiated,operation:{try work()})
         return try await withTaskCancellationHandler(operation:{try await job.value},onCancel:{job.cancel()})
     }
-    func ingest(_ u:URL) async throws {
+    func request(_ r:Role) { role = r; importing = true }
+    func receive(_ urls:[URL], _ r:Role) async throws {
+        for u in urls {
+            try Task.checkCancellation()
+            guard let m = try await ingest(u) else { continue }
+            switch r {
+            case .reference:
+                guard m.kind == "video" else { throw StudioError("Choose a video for the reference edit.") }
+                selected.remove(m.file)
+                try await study(m)
+            case .song:
+                selected.remove(m.file)
+                song = m.file
+            case .replacement, .any: break
+            }
+        }
+    }
+    @discardableResult func ingest(_ u:URL) async throws -> Media? {
         let scoped = u.startAccessingSecurityScopedResource()
         defer {if scoped {u.stopAccessingSecurityScopedResource()}}
         let ext = u.pathExtension.lowercased()
         if ext == "zmfx" {
             var a:Project = try readJSON(u)
-            a.id = UUID(); try open(a); return
+            a.id = UUID(); try open(a); return nil
         }
         if ext == "editdna" {
             let dna:DNA = try readJSON(u)
             try dna.check()
             let dest = root.appendingPathComponent("Preset-\(UUID().uuidString.prefix(8)).editdna")
             try writeJSON(dna,dest); try addPreset(dest)
-            timing = dest.lastPathComponent; page = 1; return
+            timing = dest.lastPathComponent; if page != 4 {page = 1}; return nil
         }
         let m = try await background { () throws -> Media in
             let file = UUID().uuidString+"."+ext
@@ -165,24 +199,36 @@ func readJSON<T:Decodable>(_ url:URL) throws -> T {
         }
         media.append(m)
         if m.kind == "audio" {song = m.file} else {selected.insert(m.file)}
+        return m
     }
     func analyze(_ m:Media) {
-        run("EditDNA • Frames & sound") {
-            let dna = try await self.background {
-                try Analysis.reference(m.url) {v in Task { @MainActor in self.progress = v }}
-            }
-            try Task.checkCancellation()
-            try dna.check()
-            let u = m.url.appendingPathExtension("editdna")
-            try writeJSON(dna,u); try self.addPreset(u)
-            self.selected.remove(m.file); self.timing = u.lastPathComponent; self.page = 1
+        run("EditDNA • Frames & sound") { try await self.study(m); self.page = 1 }
+    }
+    // Analyze a reference edit and make it the source of cuts, transitions and effects.
+    func study(_ m:Media) async throws {
+        stage = "EditDNA • Cuts, motion, color & effects"
+        progress = 0
+        let dna = try await background {
+            try Analysis.reference(m.url) {v in Task { @MainActor in self.progress = v }}
         }
+        try Task.checkCancellation()
+        try dna.check()
+        let u = m.url.appendingPathExtension("editdna")
+        try writeJSON(dna,u); try addPreset(u)
+        selected.remove(m.file); timing = u.lastPathComponent
+        grade = ""; motion = ""
     }
     func generate() async throws {
         let music = media.first{$0.file == song}
         let base = preset(timing)
         var rhythm = base?.dna.rhythm ?? Rhythm()
-        if let music {rhythm = try await background {try Analysis.audio(music.url)}}
+        if let music {
+            let url = music.url
+            let silent = try await background {AVURLAsset(url:url).tracks(withMediaType:.audio).isEmpty}
+            if silent {throw StudioError("\(music.name) has no sound. Choose another soundtrack or Silent.")}
+            stage = "BeatSync • \(music.name)"
+            rhythm = try await background {try Analysis.audio(url)}
+        }
         var assets = [Media]()
         for i in media.indices where selected.contains(media[i].file) && !sources.contains(media[i].file) {
             try Task.checkCancellation()

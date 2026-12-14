@@ -25,7 +25,6 @@ struct Picked:Transferable {
 
 @MainActor struct Desk:View {
     @StateObject private var s = Studio()
-    @State private var files = false
     @State private var picked = [PhotosPickerItem]()
     @State private var command = ""
     @State private var size = 1080
@@ -41,7 +40,7 @@ struct Picked:Transferable {
                 Text("LOCAL   •   0.1").font(.caption.monospaced()).foregroundStyle(.secondary)
             }
             Picker("Workspace",selection:$s.page) {
-                Text("Library").tag(0); Text("Create").tag(1)
+                Text("Recreate").tag(4); Text("Library").tag(0); Text("Create").tag(1)
                 Text("Edit").tag(2); Text("Export").tag(3)
             }.pickerStyle(.segmented)
             ScrollView {
@@ -50,6 +49,7 @@ struct Picked:Transferable {
                     case 0: library
                     case 1: create
                     case 2: edit
+                    case 4: Recreate(s:s)
                     default: exportPanel
                     }
                 }.padding(.vertical)
@@ -67,10 +67,9 @@ struct Picked:Transferable {
                 }.padding(32).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24)).padding()
             }
         }
-        .fileImporter(isPresented:$files,allowedContentTypes:[.image,.movie,.audio,.json],allowsMultipleSelection:true) {result in
-            s.run("Importing files") {
-                for url in try result.get() {try Task.checkCancellation(); try await s.ingest(url)}
-            }
+        .fileImporter(isPresented:$s.importing,allowedContentTypes:s.role.types,allowsMultipleSelection:s.role.multiple) {result in
+            let role = s.role
+            s.run("Importing files") {try await s.receive(try result.get(),role)}
         }
         .onChange(of:picked) {_,items in
             guard !items.isEmpty else {return}
@@ -99,7 +98,7 @@ struct Picked:Transferable {
             heading("Source library")
             HStack {
                 PhotosPicker(selection:$picked,matching:.any(of:[.videos,.images])) {Label("Photos",systemImage:"photo")}
-                Button {files = true} label:{Label("Files",systemImage:"folder")}
+                Button {s.request(.any)} label:{Label("Files",systemImage:"folder")}
             }.buttonStyle(.bordered)
             note("Check replacements for Create. Analyze a video to reserve it as a reference. Imports are copied to On My iPhone. Use only media you may edit.")
             ForEach(s.media) {m in

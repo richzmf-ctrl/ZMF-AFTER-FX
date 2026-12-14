@@ -3,6 +3,9 @@ import Foundation
 struct Options {
     var prompt = "", duration = 20.0, color = 0.7, movement = 0.7
     var text = false, trim = true, stride = 2
+    // Copy estimated reference effects. Prompt keywords applied afterwards can still override them.
+    var transitions = true, shakes = true, overlays = true
+    var snap = false // move reference cuts to nearby beats of a newly selected song
 }
 
 private struct PlanError: LocalizedError {
@@ -123,7 +126,7 @@ enum Planner {
         var cost:Double
     }
     private static func choose(_ media:[Media], _ used:[String:Int], _ last:String?,
-                               _ length:Double, _ target:Sample?) -> Pick {
+                               _ length:Double, _ target:Sample?, _ still:Bool? = nil) -> Pick {
         var best = Pick(asset:media[0], sample:Sample(time:0), offset:0, cost:Double.infinity)
         for item in media {
             let isVideo = item.kind == "video"
@@ -131,6 +134,8 @@ enum Planner {
             var base = 0.13 * Double(visits)
             if last == item.file { base += 0.32 }
             if isVideo && item.duration < length { base += 0.5 * (1 - item.duration/length) }
+            // An animated still in the reference prefers a photo, live footage prefers video.
+            if let still { base += still == isVideo ? 0.12 : 0 }
             let samples = item.samples.isEmpty ? [Sample(time:0)] : item.samples
             for i in samples.indices {
                 let s = samples[(i + visits) % samples.count]
@@ -159,6 +164,19 @@ enum Planner {
         func at(_ u:Double) -> Sample? {
             let t = shot.start + length*u
             return shot.samples.min { abs($0.time-t) < abs($1.time-t) }
+        }
+        // Motion averaged over 0.12 s so copied camera paths do not pick up shake twice.
+        func smooth(_ u:Double) -> Sample? {
+            let t = shot.start + length*u
+            let near = shot.samples.filter { abs($0.time-t) <= 0.12 }
+            guard var s = at(u), near.count > 1 else { return at(u) }
+            let n = Double(near.count)
+            s.x = near.map(\.x).reduce(0,+)/n
+            s.y = near.map(\.y).reduce(0,+)/n
+            s.scale = near.map(\.scale).reduce(0,+)/n
+            s.rotation = near.map(\.rotation).reduce(0,+)/n
+            s.shake = near.compactMap(\.shake).max()
+            return s
         }
     }
     private static func end(_ d:DNA, _ trim:Bool) -> Double {
@@ -205,7 +223,8 @@ enum Planner {
         l.keys = ts.sorted().map { u in
             var v = Style()
             if let c = grade?.at(u) { tone(&v,source,c,limit(o.color,0,1)) }
-            if let m = motion?.at(u) {
+            if let m = motion?.smooth(u) {
+                if o.shakes { v.shake = min(1,m.shake ?? 0) }
                 v.x = limit(m.x,-0.09,0.09)*movement
                 v.y = limit(m.y,-0.09,0.09)*movement
                 v.rotation = limit(m.rotation,-8,8)*movement
@@ -217,10 +236,11 @@ enum Planner {
             } else if motion == nil {
                 v.scale = 1 + 0.14 * movement * (index.isMultiple(of:2) ? u : 1-u)
             }
+            if let vignette = grade?.shot.fx?.vignette { v.vignette = limit(vignette*limit(o.color,0,1),0,1) }
             return Key(t:u,value:v,curve:motion == nil ? "Smooth" : "Linear")
         }
         for i in l.keys.indices { l.keys[i].value.scale *= zoom }
-        if let m = motion, movement > 0, let first = m.at(0), let mid = m.at(0.5) {
+        if let m = motion, m.shot.fx == nil, movement > 0, let first = m.at(0), let mid = m.at(0.5) {
             if first.light < 0.055 && mid.light > 0.13 { l.transition = "Dip" }
             else if first.sharp > 0 && first.sharp < mid.sharp*0.4 { l.transition = "Blur" }
             l.fade *= movement
@@ -275,6 +295,12 @@ enum Planner {
             }
             while total-last > interval*1.3 { last += interval; candidates.append(last) }
         }
+        if options.snap, song != nil, timing != nil, !p.markers.isEmpty {
+            candidates = candidates.map { c in
+                let beat = p.markers.min { abs($0-c) < abs($1-c) } ?? c
+                return abs(beat-c) <= 0.15 ? beat : c
+            }
+        }
         var cuts:Set<Double> = [0,total]
         for c in candidates where c > 0 && c < total { cuts.insert((c*fps).rounded()/fps) }
         let times = cuts.sorted()
@@ -289,7 +315,9 @@ enum Planner {
             let color = span(grade,u,options.trim) ?? target
             let path = span(motion,u,options.trim) ?? target
             let repeatTime = target?.shot.repeatOf
-            let pick = repeatTime.flatMap { previousPicks[$0] } ?? choose(visual,used,p.layers.last?.file,length,target?.at(0.5))
+            let fx = target?.shot.fx
+            let pick = repeatTime.flatMap { previousPicks[$0] }
+                ?? choose(visual,used,p.layers.last?.file,length,target?.at(0.5),fx?.still)
             if let shot = target?.shot { previousPicks[shot.start] = pick }
             var l = Layer(kind:pick.asset.kind)
             l.start = start
@@ -298,6 +326,13 @@ enum Planner {
             l.offset = pick.offset
             l.fade = min(0.22,length*0.22)
             animate(&l,pick.sample,color,path,options,p.ratio,i-1)
+            if let fx, abs((target?.shot.start ?? -1) - start) < 0.6/fps + 0.15 {
+                if options.transitions {
+                    l.transition = fx.transition
+                    l.fade = min(length/2, max(0.05, fx.fade))
+                }
+                if options.overlays && fx.overlay != "None" { l.overlay = fx.overlay }
+            }
             if brief.targets(l,total) { brief.apply(&l) }
             p.layers.append(l)
             used[l.file,default:0] += 1
