@@ -368,7 +368,7 @@ private final class FrameSource {
                 c.closePath(); c.fillPath()
             }
         case "Blinds","Stripes","Tiles","Dots","Checker","Scatter":
-            return reveal { c in
+            return reveal { (c: CGContext) -> Void in
                 let nx = name == "Blinds" ? 1 : 16
                 let ny = name == "Stripes" ? 1 : 16
                 let dx = w/CGFloat(nx), dy = h/CGFloat(ny)
@@ -377,10 +377,11 @@ private final class FrameSource {
                         let cell = CGRect(x:dx*CGFloat(i),y:dy*CGFloat(j),width:dx,height:dy)
                         switch name {
                         case "Checker":
-                            let shrink = min(1,max(0,2*b-CGFloat((i+j)%2)))
+                            let shrink:CGFloat = min(1,max(0,2*b-CGFloat((i+j)%2)))
                             c.fill(cell.insetBy(dx:dx*shrink/2,dy:0))
                         case "Scatter":
-                            if CGFloat((i*71+j*47+i*j*17)%113)<a*113 { c.fill(cell.integral) }
+                            let hash:Int = i*71 + j*47 + i*j*17
+                            if CGFloat(hash % 113) < a*113 { c.fill(cell.integral) }
                         case "Dots":
                             let inset = 0.5-a*0.71
                             c.fillEllipse(in:cell.insetBy(dx:dx*inset,dy:dy*inset))

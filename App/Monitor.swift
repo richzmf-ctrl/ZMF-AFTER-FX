@@ -151,7 +151,7 @@ struct Screen:View {
                 ref.isMuted = true
                 while !Task.isCancelled {
                     if abs(player.currentTime().seconds-ref.currentTime().seconds)>0.08 {
-                        ref.seek(to:player.currentTime(),toleranceBefore:.zero,toleranceAfter:.zero)
+                        _ = await ref.seek(to:player.currentTime(),toleranceBefore:.zero,toleranceAfter:.zero)
                     }
                     if ref.rate != player.rate {ref.rate = player.rate}
                     try? await Task.sleep(for:.milliseconds(120))
