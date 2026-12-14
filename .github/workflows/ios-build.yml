@@ -1,0 +1,60 @@
+name: iOS Build
+on:
+  push:
+    branches: ['**']
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      sign:
+        type: boolean
+        description: Also sign for registered devices (private repository, default branch only)
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash Scripts/test.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: Simulator-results
+          path: TestResults.xcresult
+          retention-days: 3
+      - run: bash Scripts/package.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ZMFAfterFX-unsigned
+          path: dist/ZMFAfterFX-V0.1.0.ipa*
+          if-no-files-found: error
+          retention-days: 14
+  sign:
+    needs: build
+    if: inputs.sign && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event.repository.private
+    runs-on: macos-15
+    timeout-minutes: 10
+    environment: ios-signing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ZMFAfterFX-unsigned
+          path: dist
+      - run: bash Scripts/sign.sh
+        env:
+          IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ZMFAfterFX-signed
+          path: dist/signed/ZMFAfterFX-V0.1.0.ipa*
+          if-no-files-found: error
+          retention-days: 1

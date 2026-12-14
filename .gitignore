@@ -1,0 +1,15 @@
+Generated/
+*.xcodeproj/
+*.xcresult/
+*.xcarchive/
+dist/
+*.p12
+*.cer
+*.pem
+*.mobileprovision
+.env*
+*.ipa
+*.mp4
+*.mov
+.DS_Store
+App/Assets.xcassets/AppIcon.appiconset/Icon.png

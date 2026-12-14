@@ -1,0 +1,75 @@
+name: ZMFAfterFX
+options:
+  bundleIdPrefix: com.zmftech
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  ZMFAfterFX:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - path: Benchmarks
+        optional: true
+        includes: ["*.editdna"]
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zmftech.afterfx
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTS_MACCATALYST: NO
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: ZMF After FX
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSPhotoLibraryAddUsageDescription: Save finished movies to your Photos library.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.zmftech.zmfx
+            UTTypeDescription: ZMF After FX project
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [zmfx]
+          - UTTypeIdentifier: com.zmftech.editdna
+            UTTypeDescription: ZMF EditDNA preset
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [editdna]
+  ZMFAfterFXTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: ZMFAfterFX
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/ZMFAfterFX.app/ZMFAfterFX
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  ZMFAfterFX:
+    build:
+      targets:
+        ZMFAfterFX: all
+    test:
+      targets: [ZMFAfterFXTests]
+    archive:
+      config: Release
