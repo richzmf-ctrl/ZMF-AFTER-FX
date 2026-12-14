@@ -368,26 +368,32 @@ private final class FrameSource {
                 c.closePath(); c.fillPath()
             }
         case "Blinds","Stripes","Tiles","Dots","Checker","Scatter":
-            return reveal { c in
-                let nx = name == "Blinds" ? 1 : 16
-                let ny = name == "Stripes" ? 1 : 16
-                let dx = w/CGFloat(nx), dy = h/CGFloat(ny)
+            let nx:Int = name == "Blinds" ? 1 : 16
+            let ny:Int = name == "Stripes" ? 1 : 16
+            let dx:CGFloat = w/CGFloat(nx)
+            let dy:CGFloat = h/CGFloat(ny)
+            func cell(_ c:CGContext,_ i:Int,_ j:Int) {
+                let box = CGRect(x:dx*CGFloat(i),y:dy*CGFloat(j),width:dx,height:dy)
+                switch name {
+                case "Checker":
+                    let parity:CGFloat = CGFloat((i+j)%2)
+                    let shrink:CGFloat = min(1,max(0,2*b-parity))
+                    c.fill(box.insetBy(dx:dx*shrink/2,dy:0))
+                case "Scatter":
+                    let hash:Int = (i*71+j*47+i*j*17)%113
+                    if CGFloat(hash) < a*113 { c.fill(box.integral) }
+                case "Dots":
+                    let inset:CGFloat = 0.5-a*0.71
+                    c.fillEllipse(in:box.insetBy(dx:dx*inset,dy:dy*inset))
+                default:
+                    let ix:CGFloat = nx == 1 ? 0 : dx*b/2
+                    let iy:CGFloat = ny == 1 ? 0 : dy*b/2
+                    c.fill(box.insetBy(dx:ix,dy:iy))
+                }
+            }
+            return reveal { (c:CGContext) in
                 for j in 0..<ny {
-                    for i in 0..<nx {
-                        let cell = CGRect(x:dx*CGFloat(i),y:dy*CGFloat(j),width:dx,height:dy)
-                        switch name {
-                        case "Checker":
-                            let shrink = min(1,max(0,2*b-CGFloat((i+j)%2)))
-                            c.fill(cell.insetBy(dx:dx*shrink/2,dy:0))
-                        case "Scatter":
-                            if CGFloat((i*71+j*47+i*j*17)%113)<a*113 { c.fill(cell.integral) }
-                        case "Dots":
-                            let inset = 0.5-a*0.71
-                            c.fillEllipse(in:cell.insetBy(dx:dx*inset,dy:dy*inset))
-                        default:
-                            c.fill(cell.insetBy(dx:nx==1 ? 0 : dx*b/2,dy:ny==1 ? 0 : dy*b/2))
-                        }
-                    }
+                    for i in 0..<nx { cell(c,i,j) }
                 }
             }
         default: return image
