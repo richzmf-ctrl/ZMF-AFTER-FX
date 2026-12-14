@@ -357,7 +357,7 @@ enum Analysis {
         while let buffer = output.copyNextSampleBuffer() {
             try Task.checkCancellation()
             let time = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
-            guard time >= 0, time < duration, time > (shot.samples.last?.time ?? -1),
+            guard time >= 0, (time < duration), time > (shot.samples.last?.time ?? -1),
                   let pixels = CMSampleBufferGetImageBuffer(buffer) else { continue }
             let frame = try autoreleasepool { () throws -> Thumbnail in
                 var image = CIImage(cvPixelBuffer:pixels).transformed(by:orientation)
